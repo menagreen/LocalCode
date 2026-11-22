@@ -8,3 +8,10 @@ Implement a lightweight real-time code-oriented shared clipboard web application
 - [x] Task 2: Validate local build and server execution
 - [x] Task 3: Transfer project files to Debian server `192.168.100.22` via SSH/SFTP
 - [x] Task 4: Build and run Docker container on the server, and verify end-to-end connectivity
+
+## Feature 2: Multi-tab and Sidebar Support
+- [x] Task 5: Upgrade backend data model & WebSocket protocol for multi-tab/file management in server.js
+- [x] Task 6: Implement sidebar & horizontal tab bar UI with CodeMirror buffer switching in public/
+- [ ] Task 7: Validate locally and commit
+- [ ] Task 8: Transfer and redeploy to Debian server 192.168.100.22
+

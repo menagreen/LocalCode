@@ -12,21 +12,45 @@ if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 
-// State in memory
+// Initial state in memory
 let state = {
-  content: '// Bienvenido a tu portapapeles compartido en red local.\n// Pega o escribe tu código aquí para verlo sincronizado al instante.',
-  language: 'javascript',
+  tabs: [
+    {
+      id: 'tab-1',
+      name: 'main.js',
+      content: '// Tu código aquí...\n// Bienvenido a tu portapapeles compartido en red local.',
+      language: 'javascript'
+    }
+  ],
+  activeTabId: 'tab-1',
   updatedAt: Date.now()
 };
 
-// Load initial state if present
+// Load initial state if present, handling backwards compatibility
 if (fs.existsSync(DATA_FILE)) {
   try {
     const raw = fs.readFileSync(DATA_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.content === 'string') {
-      state.content = parsed.content;
-      state.language = parsed.language || 'javascript';
+    if (parsed) {
+      if (Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
+        state.tabs = parsed.tabs;
+        state.activeTabId = parsed.activeTabId && state.tabs.some(t => t.id === parsed.activeTabId)
+          ? parsed.activeTabId
+          : state.tabs[0].id;
+        state.updatedAt = parsed.updatedAt || Date.now();
+      } else if (typeof parsed.content === 'string') {
+        // Backwards compatibility for single-string clipboard format
+        state.tabs = [
+          {
+            id: 'tab-1',
+            name: 'main.js',
+            content: parsed.content,
+            language: parsed.language || 'javascript'
+          }
+        ];
+        state.activeTabId = 'tab-1';
+        state.updatedAt = parsed.updatedAt || Date.now();
+      }
     }
   } catch (err) {
     console.error('Error loading saved state:', err.message);
@@ -43,7 +67,7 @@ function persistState() {
     } catch (err) {
       console.error('Error saving state:', err.message);
     }
-  }, 1000);
+  }, 500);
 }
 
 // MIME types for static files
@@ -53,13 +77,14 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.ico': 'image/x-icon',
-  '.png': 'image/png'
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml'
 };
 
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/api/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ status: 'ok', time: Date.now() }));
+    return res.end(JSON.stringify({ status: 'ok', tabs: state.tabs.length, time: Date.now() }));
   }
 
   let reqPath = req.url.split('?')[0];
@@ -100,15 +125,15 @@ wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
 
-  // Send current state to newly connected client
+  // Send initial state to newly connected client
   ws.send(JSON.stringify({
     type: 'init',
-    content: state.content,
-    language: state.language,
+    tabs: state.tabs,
+    activeTabId: state.activeTabId,
     clientCount: wss.clients.size
   }));
 
-  // Notify everyone of connected client count
+  // Broadcast updated client count to all clients
   broadcast(null, {
     type: 'clients',
     count: wss.clients.size
@@ -118,28 +143,84 @@ wss.on('connection', (ws) => {
     try {
       const msg = JSON.parse(data.toString());
 
-      if (msg.type === 'update') {
-        if (typeof msg.content === 'string') {
-          state.content = msg.content;
-          if (msg.language) state.language = msg.language;
+      if (msg.type === 'tab_create') {
+        if (msg.tab && msg.tab.id && msg.tab.name) {
+          const newTab = {
+            id: String(msg.tab.id),
+            name: String(msg.tab.name).trim(),
+            content: typeof msg.tab.content === 'string' ? msg.tab.content : '',
+            language: typeof msg.tab.language === 'string' ? msg.tab.language : 'javascript'
+          };
+          const existingIdx = state.tabs.findIndex(t => t.id === newTab.id);
+          if (existingIdx !== -1) {
+            state.tabs[existingIdx] = newTab;
+          } else {
+            state.tabs.push(newTab);
+          }
           state.updatedAt = Date.now();
           persistState();
 
-          // Broadcast to all other connected peers
           broadcast(ws, {
-            type: 'update',
-            content: state.content,
-            language: state.language
+            type: 'tab_create',
+            tab: newTab
           });
         }
-      } else if (msg.type === 'language') {
-        if (msg.language && typeof msg.language === 'string') {
-          state.language = msg.language;
-          persistState();
-          broadcast(ws, {
-            type: 'language',
-            language: state.language
-          });
+      } else if (msg.type === 'tab_update') {
+        if (msg.id) {
+          const tab = state.tabs.find(t => t.id === msg.id);
+          if (tab) {
+            if (typeof msg.content === 'string') {
+              tab.content = msg.content;
+            }
+            if (typeof msg.language === 'string') {
+              tab.language = msg.language;
+            }
+            state.updatedAt = Date.now();
+            persistState();
+
+            broadcast(ws, {
+              type: 'tab_update',
+              id: tab.id,
+              content: tab.content,
+              language: tab.language
+            });
+          }
+        }
+      } else if (msg.type === 'tab_rename') {
+        if (msg.id && msg.name) {
+          const tab = state.tabs.find(t => t.id === msg.id);
+          if (tab) {
+            tab.name = String(msg.name).trim() || tab.name;
+            if (typeof msg.language === 'string') {
+              tab.language = msg.language;
+            }
+            state.updatedAt = Date.now();
+            persistState();
+
+            broadcast(ws, {
+              type: 'tab_rename',
+              id: tab.id,
+              name: tab.name,
+              language: tab.language
+            });
+          }
+        }
+      } else if (msg.type === 'tab_delete') {
+        if (msg.id && state.tabs.length > 1) {
+          const initialLen = state.tabs.length;
+          state.tabs = state.tabs.filter(t => t.id !== msg.id);
+          if (state.tabs.length < initialLen) {
+            if (state.activeTabId === msg.id) {
+              state.activeTabId = state.tabs[0].id;
+            }
+            state.updatedAt = Date.now();
+            persistState();
+
+            broadcast(ws, {
+              type: 'tab_delete',
+              id: msg.id
+            });
+          }
         }
       }
     } catch (err) {

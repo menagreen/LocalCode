@@ -15,6 +15,12 @@
 <body>
   <header class="app-header">
     <div class="brand">
+      <button id="sidebar-toggle-header" class="btn-icon header-toggle" title="Alternar Explorador (Ctrl+B)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+          <line x1="9" y1="3" x2="9" y2="21"></line>
+        </svg>
+      </button>
       <span class="logo-icon">📋</span>
       <h1>LAN Clipboard</h1>
       <span id="connection-status" class="status-badge disconnected">
@@ -46,7 +52,7 @@
       </div>
 
       <div class="tool-group actions">
-        <button id="btn-clear" class="btn btn-secondary" title="Limpiar contenido">
+        <button id="btn-clear" class="btn btn-secondary" title="Limpiar contenido del archivo actual">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
           Limpiar
         </button>
@@ -54,7 +60,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
           Pegar
         </button>
-        <button id="btn-copy" class="btn btn-success" title="Copiar al portapapeles del sistema">
+        <button id="btn-copy" class="btn btn-success" title="Copiar archivo actual al portapapeles">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
           <span id="copy-text">Copiar</span>
         </button>
@@ -62,9 +68,50 @@
     </div>
   </header>
 
-  <main class="editor-container">
-    <textarea id="code-editor"></textarea>
-  </main>
+  <div class="workspace-container">
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-title-bar">
+          <span class="sidebar-title">Explorador</span>
+          <button id="sidebar-toggle" class="sidebar-icon-btn" title="Ocultar explorador">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+        </div>
+        <button id="btn-new-tab" class="btn-new-tab" title="Nuevo archivo">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          + Nuevo Archivo
+        </button>
+      </div>
+      <div id="file-list" class="file-list"></div>
+    </aside>
+
+    <main class="main-editor-area">
+      <div class="tabs-header">
+        <div id="tabs-bar" class="tabs-bar"></div>
+        <button id="btn-quick-new-tab" class="btn-quick-new" title="Nuevo archivo">+</button>
+      </div>
+      <div class="editor-container">
+        <textarea id="code-editor"></textarea>
+      </div>
+    </main>
+  </div>
+
+  <!-- Rename File Modal -->
+  <div id="rename-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <h3 class="modal-title">Renombrar Archivo</h3>
+      <input type="text" id="rename-input" class="modal-input" placeholder="ejemplo.js" maxlength="50" autocomplete="off" />
+      <div class="modal-actions">
+        <button id="btn-rename-cancel" class="btn btn-secondary">Cancelar</button>
+        <button id="btn-rename-save" class="btn btn-primary">Guardar</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast"></div>
 
