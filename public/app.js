@@ -16,9 +16,25 @@
   const sidebarToggle = document.getElementById('sidebar-toggle');
   const sidebarToggleHeader = document.getElementById('sidebar-toggle-header');
   const btnNewTab = document.getElementById('btn-new-tab');
+  const btnUploadImage = document.getElementById('btn-upload-image');
+  const imageFileInput = document.getElementById('image-file-input');
   const btnQuickNewTab = document.getElementById('btn-quick-new-tab');
   const fileList = document.getElementById('file-list');
   const tabsBar = document.getElementById('tabs-bar');
+
+  // Image Viewer Elements
+  const imageViewerContainer = document.getElementById('image-viewer-container');
+  const imageInfo = document.getElementById('image-info');
+  const btnCopyImage = document.getElementById('btn-copy-image');
+  const btnDownloadImage = document.getElementById('btn-download-image');
+  const btnCopyDataUrl = document.getElementById('btn-copy-dataurl');
+  const imageViewport = document.getElementById('image-viewport');
+  const previewImage = document.getElementById('preview-image');
+  const btnZoomIn = document.getElementById('btn-zoom-in');
+  const btnZoomOut = document.getElementById('btn-zoom-out');
+  const btnZoomReset = document.getElementById('btn-zoom-reset');
+  const zoomLevel = document.getElementById('zoom-level');
+  const dropOverlay = document.getElementById('drop-overlay');
 
   // Rename Modal Elements
   const renameModal = document.getElementById('rename-modal');
@@ -40,7 +56,7 @@
   });
 
   // Tabs state in memory
-  // Each item: { id, name, language, doc: CodeMirror.Doc }
+  // Each item: { id, name, type: 'code' | 'image', content, language, doc: CodeMirror.Doc | null }
   let tabs = [];
   let activeTabId = null;
 
@@ -52,17 +68,23 @@
   let toastTimer = null;
   let renamingTabId = null;
 
+  // Zoom State
+  let currentZoom = 1;
+  const ZOOM_STEP = 0.25;
+  const MIN_ZOOM = 0.25;
+  const MAX_ZOOM = 5;
+
   function showToast(message, type = 'info') {
     if (toastTimer) clearTimeout(toastTimer);
     toast.textContent = message;
     toast.className = `toast show ${type}`;
     toastTimer = setTimeout(() => {
       toast.className = 'toast';
-    }, 2500);
+    }, 2800);
   }
 
   function getCmMode(lang) {
-    if (!lang || lang === 'null') return null;
+    if (!lang || lang === 'null' || lang === 'image') return null;
     if (lang === 'typescript') return { name: 'javascript', typescript: true };
     if (lang === 'php') return 'application/x-httpd-php';
     return lang;
@@ -128,35 +150,100 @@
     }
   }
 
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function getDataUrlSize(dataUrl) {
+    if (!dataUrl) return 0;
+    const commaIdx = dataUrl.indexOf(',');
+    const base64Str = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+    return Math.round((base64Str.length * 3) / 4);
+  }
+
   function getActiveTab() {
     return tabs.find(t => t.id === activeTabId) || null;
   }
 
   function updateStats() {
+    const activeTab = getActiveTab();
+    if (activeTab && activeTab.type === 'image') {
+      const sizeBytes = getDataUrlSize(activeTab.content);
+      if (previewImage.naturalWidth) {
+        statsInfo.textContent = `${previewImage.naturalWidth} × ${previewImage.naturalHeight} px (${formatBytes(sizeBytes)})`;
+      } else {
+        statsInfo.textContent = `Imagen (${formatBytes(sizeBytes)})`;
+      }
+      return;
+    }
     const text = editor.getValue();
     const lines = editor.lineCount();
     const chars = text.length;
     statsInfo.textContent = `${lines} ${lines === 1 ? 'línea' : 'líneas'}, ${chars} caracteres`;
   }
 
+  function updateZoom() {
+    zoomLevel.textContent = `${Math.round(currentZoom * 100)}%`;
+    previewImage.style.transform = `scale(${currentZoom})`;
+  }
+
   function switchTab(id) {
-    if (id === activeTabId && getActiveTab()) return;
     const targetTab = tabs.find(t => t.id === id);
     if (!targetTab) return;
 
     activeTabId = targetTab.id;
-    isRemoteUpdate = true;
-    editor.swapDoc(targetTab.doc);
-    isRemoteUpdate = false;
 
-    if (langSelect.value !== targetTab.language) {
-      langSelect.value = targetTab.language;
+    if (targetTab.type === 'image') {
+      // Hide CodeMirror wrapper, show image viewer
+      editor.getWrapperElement().style.display = 'none';
+      imageViewerContainer.classList.remove('hidden');
+
+      currentZoom = 1;
+      updateZoom();
+
+      previewImage.src = targetTab.content || '';
+
+      const sizeBytes = getDataUrlSize(targetTab.content);
+      imageInfo.textContent = `Cargando... • ${formatBytes(sizeBytes)}`;
+      statsInfo.textContent = `Imagen (${formatBytes(sizeBytes)})`;
+
+      previewImage.onload = () => {
+        imageInfo.textContent = `${previewImage.naturalWidth} × ${previewImage.naturalHeight} px • ${formatBytes(sizeBytes)}`;
+        statsInfo.textContent = `${previewImage.naturalWidth} × ${previewImage.naturalHeight} px (${formatBytes(sizeBytes)})`;
+      };
+
+      langSelect.disabled = true;
+      btnClear.disabled = true;
+      btnPaste.disabled = true;
+    } else {
+      // Show CodeMirror wrapper, hide image viewer
+      imageViewerContainer.classList.add('hidden');
+      editor.getWrapperElement().style.display = '';
+
+      langSelect.disabled = false;
+      btnClear.disabled = false;
+      btnPaste.disabled = false;
+
+      isRemoteUpdate = true;
+      if (targetTab.doc) {
+        editor.swapDoc(targetTab.doc);
+      }
+      isRemoteUpdate = false;
+
+      if (langSelect.value !== targetTab.language) {
+        langSelect.value = targetTab.language;
+      }
+
+      updateStats();
+      editor.refresh();
+      editor.focus();
     }
 
-    updateStats();
     renderTabs();
     renderSidebar();
-    editor.focus();
 
     // Scroll active tab into view in tabs-bar
     setTimeout(() => {
@@ -173,15 +260,24 @@
       const pill = document.createElement('div');
       pill.className = `tab-pill ${tab.id === activeTabId ? 'active' : ''}`;
       pill.dataset.id = tab.id;
-      pill.title = `${tab.name} (${tab.language || 'texto'})`;
+      pill.title = tab.type === 'image' ? `${tab.name} (imagen)` : `${tab.name} (${tab.language || 'texto'})`;
 
-      const dot = document.createElement('span');
-      dot.className = 'tab-pill-dot';
-      dot.style.backgroundColor = getLanguageColor(tab.language);
+      if (tab.type === 'image') {
+        const icon = document.createElement('span');
+        icon.className = 'tab-pill-icon';
+        icon.textContent = '🖼️';
+        pill.appendChild(icon);
+      } else {
+        const dot = document.createElement('span');
+        dot.className = 'tab-pill-dot';
+        dot.style.backgroundColor = getLanguageColor(tab.language);
+        pill.appendChild(dot);
+      }
 
       const title = document.createElement('span');
       title.className = 'tab-pill-title';
       title.textContent = tab.name;
+      pill.appendChild(title);
 
       const closeBtn = document.createElement('button');
       closeBtn.className = 'tab-pill-close';
@@ -193,8 +289,6 @@
         deleteTab(tab.id);
       });
 
-      pill.appendChild(dot);
-      pill.appendChild(title);
       pill.appendChild(closeBtn);
 
       pill.addEventListener('click', () => {
@@ -216,13 +310,22 @@
       item.className = `file-item ${tab.id === activeTabId ? 'active' : ''}`;
       item.dataset.id = tab.id;
 
-      const dot = document.createElement('span');
-      dot.className = 'file-lang-dot';
-      dot.style.backgroundColor = getLanguageColor(tab.language);
+      if (tab.type === 'image') {
+        const icon = document.createElement('span');
+        icon.className = 'file-icon';
+        icon.textContent = '🖼️';
+        item.appendChild(icon);
+      } else {
+        const dot = document.createElement('span');
+        dot.className = 'file-lang-dot';
+        dot.style.backgroundColor = getLanguageColor(tab.language);
+        item.appendChild(dot);
+      }
 
       const name = document.createElement('span');
       name.className = 'file-name';
       name.textContent = tab.name;
+      item.appendChild(name);
 
       const actions = document.createElement('div');
       actions.className = 'file-actions';
@@ -257,9 +360,6 @@
 
       actions.appendChild(btnRename);
       actions.appendChild(btnDelete);
-
-      item.appendChild(dot);
-      item.appendChild(name);
       item.appendChild(actions);
 
       item.addEventListener('click', () => {
@@ -289,6 +389,8 @@
     const newTab = {
       id,
       name,
+      type: 'code',
+      content,
       language,
       doc: new CodeMirror.Doc(content, getCmMode(language))
     };
@@ -302,13 +404,53 @@
         tab: {
           id: newTab.id,
           name: newTab.name,
-          content: newTab.content || '',
+          type: newTab.type,
+          content: newTab.content,
           language: newTab.language
         }
       }));
     }
 
     showToast(`Archivo "${name}" creado`, 'success');
+  }
+
+  function createImageTab(dataUrl, fileName) {
+    const now = new Date();
+    const timeStr = [
+      String(now.getHours()).padStart(2, '0'),
+      String(now.getMinutes()).padStart(2, '0'),
+      String(now.getSeconds()).padStart(2, '0')
+    ].join('-');
+
+    const name = fileName ? fileName.trim() : `captura-${timeStr}.png`;
+    const id = 'tab-' + Date.now();
+
+    const newTab = {
+      id,
+      name,
+      type: 'image',
+      content: dataUrl,
+      language: 'image',
+      doc: null
+    };
+
+    tabs.push(newTab);
+    switchTab(id);
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: 'tab_create',
+        tab: {
+          id: newTab.id,
+          name: newTab.name,
+          type: newTab.type,
+          content: newTab.content,
+          language: newTab.language
+        }
+      }));
+    }
+
+    showToast('¡Captura pegada y sincronizada!', 'success');
   }
 
   function deleteTab(id) {
@@ -364,7 +506,10 @@
   function closeRenameModal() {
     renameModal.classList.add('hidden');
     renamingTabId = null;
-    editor.focus();
+    const activeTab = getActiveTab();
+    if (activeTab && activeTab.type === 'code') {
+      editor.focus();
+    }
   }
 
   function saveRename() {
@@ -380,12 +525,14 @@
 
     if (newName !== tab.name) {
       tab.name = newName;
-      const detectedLang = detectLanguageFromName(newName);
-      if (detectedLang) {
-        tab.language = detectedLang;
-        tab.doc.setMode(getCmMode(detectedLang));
-        if (tab.id === activeTabId) {
-          langSelect.value = detectedLang;
+      if (tab.type === 'code') {
+        const detectedLang = detectLanguageFromName(newName);
+        if (detectedLang) {
+          tab.language = detectedLang;
+          tab.doc.setMode(getCmMode(detectedLang));
+          if (tab.id === activeTabId) {
+            langSelect.value = detectedLang;
+          }
         }
       }
 
@@ -427,7 +574,6 @@
   // Sidebar toggle
   function toggleSidebar() {
     sidebar.classList.toggle('collapsed');
-    // CodeMirror refresh to adapt to the new width smoothly
     setTimeout(() => {
       editor.refresh();
     }, 260);
@@ -438,6 +584,27 @@
 
   btnNewTab.addEventListener('click', createNewTab);
   btnQuickNewTab.addEventListener('click', createNewTab);
+
+  // Upload image button
+  if (btnUploadImage && imageFileInput) {
+    btnUploadImage.addEventListener('click', () => {
+      imageFileInput.value = '';
+      imageFileInput.click();
+    });
+
+    imageFileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        const file = e.target.files[0];
+        if (file.type && file.type.startsWith('image/')) {
+          const reader = new FileReader();
+          reader.onload = (loadEvent) => {
+            createImageTab(loadEvent.target.result, file.name);
+          };
+          reader.readAsDataURL(file);
+        }
+      }
+    });
+  }
 
   // Keyboard shortcut Ctrl+B to toggle sidebar
   window.addEventListener('keydown', (e) => {
@@ -455,7 +622,7 @@
   // Language selector change
   langSelect.addEventListener('change', () => {
     const activeTab = getActiveTab();
-    if (!activeTab) return;
+    if (!activeTab || activeTab.type === 'image') return;
 
     const newLang = langSelect.value;
     activeTab.language = newLang;
@@ -486,7 +653,7 @@
 
     if (isRemoteUpdate) return;
     const activeTab = getActiveTab();
-    if (!activeTab) return;
+    if (!activeTab || activeTab.type === 'image') return;
 
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
@@ -503,13 +670,15 @@
 
   // Action: Clear
   btnClear.addEventListener('click', () => {
+    const activeTab = getActiveTab();
+    if (!activeTab || activeTab.type === 'image') return;
     if (editor.getValue().length === 0) return;
     editor.setValue('');
     editor.focus();
     showToast('Contenido limpiado', 'info');
   });
 
-  // Robust Copy function (supports LAN HTTP)
+  // Robust Text Copy function (supports LAN HTTP)
   function copyToClipboard(text) {
     if (navigator.clipboard && window.isSecureContext) {
       return navigator.clipboard.writeText(text);
@@ -535,8 +704,101 @@
     });
   }
 
-  // Action: Copy
+  // Download image helper
+  function downloadImage(filename, dataUrl) {
+    const link = document.createElement('a');
+    link.download = filename || 'captura.png';
+    link.href = dataUrl;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  // Copy Image to Clipboard
+  async function copyImageToClipboard() {
+    const activeTab = getActiveTab();
+    if (!activeTab || activeTab.type !== 'image' || !activeTab.content) return;
+
+    try {
+      const res = await fetch(activeTab.content);
+      const blob = await res.blob();
+
+      if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+        const mimeType = blob.type || 'image/png';
+        const item = new ClipboardItem({ [mimeType]: blob });
+        await navigator.clipboard.write([item]);
+        showToast('¡Imagen copiada al portapapeles del sistema!', 'success');
+        return;
+      }
+      throw new Error('ClipboardItem API no disponible o contexto HTTP inseguro');
+    } catch (err) {
+      console.warn('Error al copiar imagen al portapapeles:', err);
+      // Fallback: trigger download and show toast
+      downloadImage(activeTab.name, activeTab.content);
+      showToast('No se pudo copiar directamente (requiere HTTPS). Se descargó el archivo o copia el Data URL.', 'info');
+    }
+  }
+
+  // Image Viewer Toolbar Handlers
+  btnCopyImage.addEventListener('click', copyImageToClipboard);
+
+  btnDownloadImage.addEventListener('click', () => {
+    const activeTab = getActiveTab();
+    if (!activeTab || activeTab.type !== 'image' || !activeTab.content) return;
+    downloadImage(activeTab.name, activeTab.content);
+    showToast(`Descargando ${activeTab.name}...`, 'success');
+  });
+
+  btnCopyDataUrl.addEventListener('click', async () => {
+    const activeTab = getActiveTab();
+    if (!activeTab || activeTab.type !== 'image' || !activeTab.content) return;
+    try {
+      await copyToClipboard(activeTab.content);
+      showToast('¡Data URL copiado al portapapeles!', 'success');
+    } catch (err) {
+      showToast('Error al copiar Data URL', 'error');
+    }
+  });
+
+  // Zoom controls
+  btnZoomIn.addEventListener('click', () => {
+    currentZoom = Math.min(MAX_ZOOM, Math.round((currentZoom + ZOOM_STEP) * 100) / 100);
+    updateZoom();
+  });
+
+  btnZoomOut.addEventListener('click', () => {
+    currentZoom = Math.max(MIN_ZOOM, Math.round((currentZoom - ZOOM_STEP) * 100) / 100);
+    updateZoom();
+  });
+
+  btnZoomReset.addEventListener('click', () => {
+    currentZoom = 1;
+    updateZoom();
+  });
+
+  // Zoom with mouse wheel over image viewport (when holding Ctrl or standard)
+  imageViewport.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      if (e.deltaY < 0) {
+        currentZoom = Math.min(MAX_ZOOM, Math.round((currentZoom + ZOOM_STEP) * 100) / 100);
+      } else {
+        currentZoom = Math.max(MIN_ZOOM, Math.round((currentZoom - ZOOM_STEP) * 100) / 100);
+      }
+      updateZoom();
+    }
+  }, { passive: false });
+
+  // Header Copy Button
   btnCopy.addEventListener('click', async () => {
+    const activeTab = getActiveTab();
+    if (!activeTab) return;
+
+    if (activeTab.type === 'image') {
+      await copyImageToClipboard();
+      return;
+    }
+
     const text = editor.getValue();
     if (!text) {
       showToast('No hay nada para copiar', 'error');
@@ -559,7 +821,7 @@
     }
   });
 
-  // Action: Paste
+  // Header Paste Button
   btnPaste.addEventListener('click', async () => {
     try {
       if (navigator.clipboard && navigator.clipboard.readText) {
@@ -587,6 +849,77 @@
     }
   });
 
+  // Global Paste Listener (handles screenshots from Snipping Tool / Ctrl+C)
+  window.addEventListener('paste', (e) => {
+    if (!e.clipboardData || !e.clipboardData.items) return;
+
+    const items = e.clipboardData.items;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.type && item.type.indexOf('image') !== -1) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const file = item.getAsFile();
+        if (!file) continue;
+
+        const reader = new FileReader();
+        reader.onload = (loadEvent) => {
+          const dataUrl = loadEvent.target.result;
+          createImageTab(dataUrl);
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+    }
+  });
+
+  // Drag & Drop Support
+  let dragCounter = 0;
+  window.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    dragCounter++;
+    if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
+      dropOverlay.classList.remove('hidden');
+    }
+  });
+
+  window.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  });
+
+  window.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    dragCounter--;
+    if (dragCounter <= 0) {
+      dragCounter = 0;
+      dropOverlay.classList.add('hidden');
+    }
+  });
+
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragCounter = 0;
+    dropOverlay.classList.add('hidden');
+
+    if (!e.dataTransfer || !e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+
+    for (let i = 0; i < e.dataTransfer.files.length; i++) {
+      const file = e.dataTransfer.files[i];
+      if (file.type && file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = (loadEvent) => {
+          createImageTab(loadEvent.target.result, file.name);
+        };
+        reader.readAsDataURL(file);
+        break;
+      }
+    }
+  });
+
   // WebSocket Connection
   function connectWebSocket() {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -611,30 +944,23 @@
         if (msg.type === 'init') {
           // Initialize tabs from server
           if (Array.isArray(msg.tabs) && msg.tabs.length > 0) {
-            tabs = msg.tabs.map(t => ({
-              id: t.id,
-              name: t.name,
-              language: t.language || 'javascript',
-              doc: new CodeMirror.Doc(t.content || '', getCmMode(t.language || 'javascript'))
-            }));
+            tabs = msg.tabs.map(t => {
+              const tabType = t.type === 'image' ? 'image' : 'code';
+              return {
+                id: t.id,
+                name: t.name,
+                type: tabType,
+                content: t.content || '',
+                language: t.language || (tabType === 'image' ? 'image' : 'javascript'),
+                doc: tabType === 'code' ? new CodeMirror.Doc(t.content || '', getCmMode(t.language || 'javascript')) : null
+              };
+            });
 
             const targetId = msg.activeTabId && tabs.some(t => t.id === msg.activeTabId)
               ? msg.activeTabId
               : tabs[0].id;
 
-            activeTabId = targetId;
-            const currentTab = getActiveTab();
-
-            isRemoteUpdate = true;
-            editor.swapDoc(currentTab.doc);
-            if (currentTab.language) {
-              langSelect.value = currentTab.language;
-            }
-            isRemoteUpdate = false;
-
-            renderTabs();
-            renderSidebar();
-            updateStats();
+            switchTab(targetId);
           }
 
           if (typeof msg.clientCount === 'number') {
@@ -642,51 +968,68 @@
           }
         } else if (msg.type === 'tab_create') {
           if (msg.tab && !tabs.some(t => t.id === msg.tab.id)) {
+            const tabType = msg.tab.type === 'image' ? 'image' : 'code';
             const incomingTab = {
               id: msg.tab.id,
               name: msg.tab.name,
-              language: msg.tab.language || 'javascript',
-              doc: new CodeMirror.Doc(msg.tab.content || '', getCmMode(msg.tab.language || 'javascript'))
+              type: tabType,
+              content: msg.tab.content || '',
+              language: msg.tab.language || (tabType === 'image' ? 'image' : 'javascript'),
+              doc: tabType === 'code' ? new CodeMirror.Doc(msg.tab.content || '', getCmMode(msg.tab.language || 'javascript')) : null
             };
             tabs.push(incomingTab);
             renderTabs();
             renderSidebar();
-            showToast(`Nuevo archivo: ${incomingTab.name}`, 'info');
+            showToast(tabType === 'image' ? `Nueva captura: ${incomingTab.name}` : `Nuevo archivo: ${incomingTab.name}`, 'info');
           }
         } else if (msg.type === 'tab_update') {
           const tab = tabs.find(t => t.id === msg.id);
           if (tab) {
-            if (msg.language && msg.language !== tab.language) {
-              tab.language = msg.language;
-              tab.doc.setMode(getCmMode(msg.language));
-              if (tab.id === activeTabId) {
-                langSelect.value = msg.language;
-              }
-              renderTabs();
-              renderSidebar();
-            }
-
-            if (typeof msg.content === 'string') {
-              if (tab.id === activeTabId) {
-                if (msg.content !== editor.getValue()) {
-                  isRemoteUpdate = true;
-                  const cursor = editor.getCursor();
-                  const scrollInfo = editor.getScrollInfo();
-
-                  editor.setValue(msg.content);
-
-                  editor.scrollTo(scrollInfo.left, scrollInfo.top);
-                  try {
-                    editor.setCursor(cursor);
-                  } catch (e) {
-                    // Cursor out of bounds if text shortened
+            if (tab.type === 'image') {
+              if (typeof msg.content === 'string') {
+                tab.content = msg.content;
+                if (tab.id === activeTabId) {
+                  previewImage.src = tab.content;
+                  const sizeBytes = getDataUrlSize(tab.content);
+                  if (previewImage.naturalWidth) {
+                    imageInfo.textContent = `${previewImage.naturalWidth} × ${previewImage.naturalHeight} px • ${formatBytes(sizeBytes)}`;
+                    statsInfo.textContent = `${previewImage.naturalWidth} × ${previewImage.naturalHeight} px (${formatBytes(sizeBytes)})`;
                   }
-                  isRemoteUpdate = false;
-                  updateStats();
                 }
-              } else {
-                if (tab.doc.getValue() !== msg.content) {
-                  tab.doc.setValue(msg.content);
+              }
+            } else {
+              if (msg.language && msg.language !== tab.language) {
+                tab.language = msg.language;
+                if (tab.doc) tab.doc.setMode(getCmMode(msg.language));
+                if (tab.id === activeTabId) {
+                  langSelect.value = msg.language;
+                }
+                renderTabs();
+                renderSidebar();
+              }
+
+              if (typeof msg.content === 'string') {
+                if (tab.id === activeTabId) {
+                  if (msg.content !== editor.getValue()) {
+                    isRemoteUpdate = true;
+                    const cursor = editor.getCursor();
+                    const scrollInfo = editor.getScrollInfo();
+
+                    editor.setValue(msg.content);
+
+                    editor.scrollTo(scrollInfo.left, scrollInfo.top);
+                    try {
+                      editor.setCursor(cursor);
+                    } catch (e) {
+                      // Cursor out of bounds if text shortened
+                    }
+                    isRemoteUpdate = false;
+                    updateStats();
+                  }
+                } else {
+                  if (tab.doc && tab.doc.getValue() !== msg.content) {
+                    tab.doc.setValue(msg.content);
+                  }
                 }
               }
             }
@@ -695,9 +1038,9 @@
           const tab = tabs.find(t => t.id === msg.id);
           if (tab) {
             if (msg.name) tab.name = msg.name;
-            if (msg.language) {
+            if (tab.type === 'code' && msg.language) {
               tab.language = msg.language;
-              tab.doc.setMode(getCmMode(msg.language));
+              if (tab.doc) tab.doc.setMode(getCmMode(msg.language));
               if (tab.id === activeTabId) {
                 langSelect.value = msg.language;
               }

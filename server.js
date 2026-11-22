@@ -18,6 +18,7 @@ let state = {
     {
       id: 'tab-1',
       name: 'main.js',
+      type: 'code',
       content: '// Tu código aquí...\n// Bienvenido a tu portapapeles compartido en red local.',
       language: 'javascript'
     }
@@ -33,7 +34,10 @@ if (fs.existsSync(DATA_FILE)) {
     const parsed = JSON.parse(raw);
     if (parsed) {
       if (Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
-        state.tabs = parsed.tabs;
+        state.tabs = parsed.tabs.map(t => ({
+          ...t,
+          type: t.type === 'image' ? 'image' : 'code'
+        }));
         state.activeTabId = parsed.activeTabId && state.tabs.some(t => t.id === parsed.activeTabId)
           ? parsed.activeTabId
           : state.tabs[0].id;
@@ -44,6 +48,7 @@ if (fs.existsSync(DATA_FILE)) {
           {
             id: 'tab-1',
             name: 'main.js',
+            type: 'code',
             content: parsed.content,
             language: parsed.language || 'javascript'
           }
@@ -109,8 +114,8 @@ const server = http.createServer((req, res) => {
   });
 });
 
-// WebSocket Server
-const wss = new WebSocketServer({ server });
+// WebSocket Server (50MB maxPayload for large screenshots)
+const wss = new WebSocketServer({ server, maxPayload: 50 * 1024 * 1024 });
 
 function broadcast(senderWs, message) {
   const payload = JSON.stringify(message);
@@ -148,8 +153,9 @@ wss.on('connection', (ws) => {
           const newTab = {
             id: String(msg.tab.id),
             name: String(msg.tab.name).trim(),
+            type: msg.tab.type === 'image' ? 'image' : 'code',
             content: typeof msg.tab.content === 'string' ? msg.tab.content : '',
-            language: typeof msg.tab.language === 'string' ? msg.tab.language : 'javascript'
+            language: typeof msg.tab.language === 'string' ? msg.tab.language : (msg.tab.type === 'image' ? 'image' : 'javascript')
           };
           const existingIdx = state.tabs.findIndex(t => t.id === newTab.id);
           if (existingIdx !== -1) {

@@ -79,13 +79,19 @@
             </svg>
           </button>
         </div>
-        <button id="btn-new-tab" class="btn-new-tab" title="Nuevo archivo">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-          + Nuevo Archivo
-        </button>
+        <div class="sidebar-buttons">
+          <button id="btn-new-tab" class="btn-new-tab" title="Nuevo archivo de código">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            + Archivo
+          </button>
+          <button id="btn-upload-image" class="btn-new-tab btn-upload-tab" title="Cargar imagen (o pega con Ctrl+V)">
+            <span>🖼️</span> + Imagen
+          </button>
+        </div>
+        <input type="file" id="image-file-input" accept="image/*" style="display: none;" />
       </div>
       <div id="file-list" class="file-list"></div>
     </aside>
@@ -97,6 +103,68 @@
       </div>
       <div class="editor-container">
         <textarea id="code-editor"></textarea>
+
+        <!-- Image Viewer Container -->
+        <div id="image-viewer-container" class="image-viewer-container hidden">
+          <div class="image-toolbar">
+            <div class="image-toolbar-left">
+              <span class="image-type-badge">🖼️ Imagen</span>
+              <span id="image-info" class="image-info">0 × 0 px • 0 KB</span>
+            </div>
+            <div class="image-toolbar-right">
+              <div class="zoom-controls">
+                <button id="btn-zoom-out" class="btn-icon-control" title="Reducir zoom">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+                <span id="zoom-level" class="zoom-display">100%</span>
+                <button id="btn-zoom-in" class="btn-icon-control" title="Aumentar zoom">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+                <button id="btn-zoom-reset" class="btn-icon-control btn-fit" title="Tamaño original / Ajustar">Ajustar</button>
+              </div>
+              <button id="btn-copy-image" class="btn btn-secondary btn-sm" title="Copiar imagen al portapapeles del sistema">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>Copiar Imagen</span>
+              </button>
+              <button id="btn-copy-dataurl" class="btn btn-secondary btn-sm" title="Copiar imagen como Data URL Base64">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="16 18 22 12 16 6"></polyline>
+                  <polyline points="8 6 2 12 8 18"></polyline>
+                </svg>
+                <span>Copiar Data URL</span>
+              </button>
+              <button id="btn-download-image" class="btn btn-primary btn-sm" title="Descargar archivo de imagen">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>Descargar</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="image-viewport" class="image-viewport">
+            <img id="preview-image" alt="Snippet" draggable="false" />
+          </div>
+        </div>
+
+        <!-- Drag & Drop Dropzone Indicator -->
+        <div id="drop-overlay" class="drop-overlay hidden">
+          <div class="drop-card">
+            <div class="drop-icon">📷</div>
+            <h3>Suelta la imagen aquí</h3>
+            <p>Se creará una nueva pestaña compartida en tiempo real</p>
+          </div>
+        </div>
       </div>
     </main>
   </div>
