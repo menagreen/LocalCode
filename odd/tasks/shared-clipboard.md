@@ -12,6 +12,6 @@ Implement a lightweight real-time code-oriented shared clipboard web application
 ## Feature 2: Multi-tab and Sidebar Support
 - [x] Task 5: Upgrade backend data model & WebSocket protocol for multi-tab/file management in server.js
 - [x] Task 6: Implement sidebar & horizontal tab bar UI with CodeMirror buffer switching in public/
-- [ ] Task 7: Validate locally and commit
-- [ ] Task 8: Transfer and redeploy to Debian server 192.168.100.22
+- [x] Task 7: Validate locally and commit
+- [x] Task 8: Transfer and redeploy to Debian server 192.168.100.22
 
