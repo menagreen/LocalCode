@@ -20,7 +20,9 @@ let state = {
       name: 'main.js',
       type: 'code',
       content: '// Tu código aquí...\n// Bienvenido a tu portapapeles compartido en red local.',
-      language: 'javascript'
+      language: 'javascript',
+      version: 1,
+      updatedAt: Date.now()
     }
   ],
   activeTabId: 'tab-1',
@@ -36,7 +38,9 @@ if (fs.existsSync(DATA_FILE)) {
       if (Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
         state.tabs = parsed.tabs.map(t => ({
           ...t,
-          type: t.type === 'image' ? 'image' : 'code'
+          type: t.type === 'image' ? 'image' : 'code',
+          version: typeof t.version === 'number' ? t.version : 1,
+          updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : Date.now()
         }));
         state.activeTabId = parsed.activeTabId && state.tabs.some(t => t.id === parsed.activeTabId)
           ? parsed.activeTabId
@@ -50,7 +54,9 @@ if (fs.existsSync(DATA_FILE)) {
             name: 'main.js',
             type: 'code',
             content: parsed.content,
-            language: parsed.language || 'javascript'
+            language: parsed.language || 'javascript',
+            version: 1,
+            updatedAt: Date.now()
           }
         ];
         state.activeTabId = 'tab-1';
@@ -155,7 +161,9 @@ wss.on('connection', (ws) => {
             name: String(msg.tab.name).trim(),
             type: msg.tab.type === 'image' ? 'image' : 'code',
             content: typeof msg.tab.content === 'string' ? msg.tab.content : '',
-            language: typeof msg.tab.language === 'string' ? msg.tab.language : (msg.tab.type === 'image' ? 'image' : 'javascript')
+            language: typeof msg.tab.language === 'string' ? msg.tab.language : (msg.tab.type === 'image' ? 'image' : 'javascript'),
+            version: typeof msg.tab.version === 'number' ? msg.tab.version : 1,
+            updatedAt: typeof msg.tab.updatedAt === 'number' ? msg.tab.updatedAt : Date.now()
           };
           const existingIdx = state.tabs.findIndex(t => t.id === newTab.id);
           if (existingIdx !== -1) {
@@ -181,6 +189,8 @@ wss.on('connection', (ws) => {
             if (typeof msg.language === 'string') {
               tab.language = msg.language;
             }
+            tab.version = (tab.version || 0) + 1;
+            tab.updatedAt = Date.now();
             state.updatedAt = Date.now();
             persistState();
 
@@ -188,7 +198,9 @@ wss.on('connection', (ws) => {
               type: 'tab_update',
               id: tab.id,
               content: tab.content,
-              language: tab.language
+              language: tab.language,
+              version: tab.version,
+              updatedAt: tab.updatedAt
             });
           }
         }
@@ -200,6 +212,8 @@ wss.on('connection', (ws) => {
             if (typeof msg.language === 'string') {
               tab.language = msg.language;
             }
+            tab.version = (tab.version || 0) + 1;
+            tab.updatedAt = Date.now();
             state.updatedAt = Date.now();
             persistState();
 
@@ -207,9 +221,58 @@ wss.on('connection', (ws) => {
               type: 'tab_rename',
               id: tab.id,
               name: tab.name,
-              language: tab.language
+              language: tab.language,
+              version: tab.version,
+              updatedAt: tab.updatedAt
             });
           }
+        }
+      } else if (msg.type === 'request_sync') {
+        ws.send(JSON.stringify({
+          type: 'sync_response',
+          tabs: state.tabs,
+          serverTime: Date.now()
+        }));
+      } else if (msg.type === 'force_push_tab') {
+        if (msg.tab && msg.tab.id) {
+          let tab = state.tabs.find(t => t.id === msg.tab.id);
+          if (!tab) {
+            tab = {
+              id: String(msg.tab.id),
+              name: String(msg.tab.name || 'archivo.js').trim(),
+              type: msg.tab.type === 'image' ? 'image' : 'code',
+              content: typeof msg.tab.content === 'string' ? msg.tab.content : '',
+              language: typeof msg.tab.language === 'string' ? msg.tab.language : 'javascript',
+              version: 0,
+              updatedAt: Date.now()
+            };
+            state.tabs.push(tab);
+          } else {
+            if (typeof msg.tab.content === 'string') tab.content = msg.tab.content;
+            if (typeof msg.tab.name === 'string' && msg.tab.name.trim()) tab.name = msg.tab.name.trim();
+            if (typeof msg.tab.language === 'string') tab.language = msg.tab.language;
+            if (msg.tab.type) tab.type = msg.tab.type;
+          }
+          tab.version = (tab.version || 0) + 1;
+          tab.updatedAt = Date.now();
+          state.updatedAt = Date.now();
+          persistState();
+
+          // Broadcast to all other connected clients
+          broadcast(ws, {
+            ...tab,
+            type: 'tab_update',
+            tabType: tab.type,
+            force: true
+          });
+
+          // Also reply to the sender client with the updated tab info
+          ws.send(JSON.stringify({
+            ...tab,
+            type: 'tab_update',
+            tabType: tab.type,
+            force: true
+          }));
         }
       } else if (msg.type === 'tab_delete') {
         if (msg.id && state.tabs.length > 1) {

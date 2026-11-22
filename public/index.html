@@ -52,6 +52,14 @@
       </div>
 
       <div class="tool-group actions">
+        <button id="btn-sync" class="btn btn-secondary" title="Sincronizar con el servidor">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M23 4v6h-6"></path>
+            <path d="M1 20v-6h6"></path>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+          <span id="sync-text">Sincronizar</span>
+        </button>
         <button id="btn-clear" class="btn btn-secondary" title="Limpiar contenido del archivo actual">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
           Limpiar
@@ -177,6 +185,80 @@
       <div class="modal-actions">
         <button id="btn-rename-cancel" class="btn btn-secondary">Cancelar</button>
         <button id="btn-rename-save" class="btn btn-primary">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conflict Resolution Modal -->
+  <div id="conflict-modal" class="modal-overlay hidden">
+    <div class="modal-card conflict-modal-card">
+      <div class="conflict-header">
+        <div class="conflict-header-title">
+          <span class="conflict-icon">⚠️</span>
+          <h3 id="conflict-title" class="modal-title">Discrepancia detectada</h3>
+        </div>
+        <button id="btn-conflict-close" class="modal-close-btn" title="Cerrar">&times;</button>
+      </div>
+
+      <p id="conflict-message" class="conflict-desc">
+        El archivo <strong id="conflict-filename">archivo.js</strong> ha sido modificado en el servidor mientras tenías cambios locales sin guardar o pendientes de sincronización.
+      </p>
+
+      <div class="conflict-diff-grid">
+        <!-- Server Version Card -->
+        <div class="conflict-card server-card">
+          <div class="conflict-card-header">
+            <span class="card-badge server-badge">Versión del Servidor</span>
+            <span id="conflict-server-meta" class="conflict-meta">v1</span>
+          </div>
+          <div class="conflict-stats">
+            <span id="conflict-server-stats">0 líneas, 0 caracteres</span>
+          </div>
+          <pre id="conflict-server-preview" class="conflict-preview"></pre>
+        </div>
+
+        <!-- Local Version Card -->
+        <div class="conflict-card local-card">
+          <div class="conflict-card-header">
+            <span class="card-badge local-badge">Tu Versión Local</span>
+            <span id="conflict-local-meta" class="conflict-meta">Modificado localmente</span>
+          </div>
+          <div class="conflict-stats">
+            <span id="conflict-local-stats">0 líneas, 0 caracteres</span>
+          </div>
+          <pre id="conflict-local-preview" class="conflict-preview"></pre>
+        </div>
+      </div>
+
+      <div class="conflict-actions">
+        <button id="btn-conflict-use-server" class="btn btn-conflict-server" title="Adoptar versión del servidor">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="1 4 1 10 7 10"></polyline>
+            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+          </svg>
+          Adoptar versión del servidor
+        </button>
+
+        <button id="btn-conflict-use-local" class="btn btn-conflict-local" title="Sobrescribir servidor con mi versión">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          Sobrescribir servidor con mi versión
+        </button>
+
+        <button id="btn-conflict-create-copy" class="btn btn-conflict-copy" title="Guardar copia local y actualizar">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          Guardar copia local y actualizar
+        </button>
+
+        <button id="btn-conflict-cancel" class="btn btn-secondary">
+          Cancelar
+        </button>
       </div>
     </div>
   </div>

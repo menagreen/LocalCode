@@ -21,3 +21,9 @@ Implement a lightweight real-time code-oriented shared clipboard web application
 - [x] Task 11: Validate locally and commit
 - [x] Task 12: Deploy and verify on server 192.168.100.22
 
+## Feature 4: Document Synchronization & Discrepancy Resolution
+- [ ] Task 13: Add version tracking, sync protocol (request_sync / force_push / force_pull) to server.js
+- [ ] Task 14: Add UI Sync button, sync status indicator, auto-reconnect sync, and conflict resolution modal in public/
+- [ ] Task 15: Validate locally and commit
+- [ ] Task 16: Deploy to server 192.168.100.22 and verify
+
