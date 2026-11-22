@@ -19,5 +19,5 @@ Implement a lightweight real-time code-oriented shared clipboard web application
 - [x] Task 9: Upgrade WebSocket and backend to support image tabs and large payloads (50MB)
 - [x] Task 10: Implement image paste/drop handler, image viewer tab, and "Copiar Imagen" / "Descargar" actions
 - [x] Task 11: Validate locally and commit
-- [ ] Task 12: Deploy and verify on server 192.168.100.22
+- [x] Task 12: Deploy and verify on server 192.168.100.22
 
