@@ -95,11 +95,11 @@
             </svg>
             + Archivo
           </button>
-          <button id="btn-upload-image" class="btn-new-tab btn-upload-tab" title="Cargar imagen (o pega con Ctrl+V)">
-            <span>🖼️</span> + Imagen
+          <button id="btn-upload-image" class="btn-new-tab btn-upload-tab" title="Cargar imagen o .docx (o pega imagen con Ctrl+V)">
+            <span>📎</span> + Img / .docx
           </button>
         </div>
-        <input type="file" id="image-file-input" accept="image/*" style="display: none;" />
+        <input type="file" id="image-file-input" accept="image/*,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display: none;" />
       </div>
       <div id="file-list" class="file-list"></div>
     </aside>
@@ -165,11 +165,51 @@
           </div>
         </div>
 
+        <!-- File Viewer Container (.docx transfer) -->
+        <div id="file-viewer-container" class="file-viewer-container hidden">
+          <div class="file-viewer-card">
+            <div class="file-viewer-icon">📄</div>
+            <h3 id="file-viewer-name" class="file-viewer-name">documento.docx</h3>
+            <div id="file-viewer-size" class="file-viewer-size">0 KB</div>
+            <p class="file-viewer-note">Archivo listo para descargar en cualquier dispositivo conectado</p>
+            <button id="btn-download-file" class="btn btn-primary file-viewer-download-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>Descargar archivo</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Empty State Container (0 open tabs) -->
+        <div id="empty-state-container" class="empty-state-container hidden">
+          <div class="empty-state-card">
+            <div class="empty-state-icon">📋</div>
+            <h3>No hay pestañas abiertas</h3>
+            <p class="empty-state-hint">Arrastra y suelta una imagen o archivo <code>.docx</code> aquí, o pega una captura con <code>Ctrl+V</code>.</p>
+            <div class="empty-state-actions">
+              <button id="btn-empty-new-tab" class="btn btn-primary">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span>Nueva pestaña de texto</span>
+              </button>
+              <button id="btn-empty-upload" class="btn btn-secondary">
+                <span>📎</span>
+                <span>Subir imagen o .docx</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Drag & Drop Dropzone Indicator -->
         <div id="drop-overlay" class="drop-overlay hidden">
           <div class="drop-card">
-            <div class="drop-icon">📷</div>
-            <h3>Suelta la imagen aquí</h3>
+            <div class="drop-icon">📎</div>
+            <h3>Suelta la imagen o archivo .docx aquí</h3>
             <p>Se creará una nueva pestaña compartida en tiempo real</p>
           </div>
         </div>

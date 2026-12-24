@@ -36,6 +36,15 @@
   const zoomLevel = document.getElementById('zoom-level');
   const dropOverlay = document.getElementById('drop-overlay');
 
+  // File Viewer & Empty State Elements
+  const fileViewerContainer = document.getElementById('file-viewer-container');
+  const fileViewerName = document.getElementById('file-viewer-name');
+  const fileViewerSize = document.getElementById('file-viewer-size');
+  const btnDownloadFile = document.getElementById('btn-download-file');
+  const emptyStateContainer = document.getElementById('empty-state-container');
+  const btnEmptyNewTab = document.getElementById('btn-empty-new-tab');
+  const btnEmptyUpload = document.getElementById('btn-empty-upload');
+
   // Rename Modal Elements
   const renameModal = document.getElementById('rename-modal');
   const renameInput = document.getElementById('rename-input');
@@ -73,9 +82,14 @@
   });
 
   // Tabs state in memory
-  // Each item: { id, name, type: 'code' | 'image', content, language, version, updatedAt, lastSyncedContent, isDirty, serverPending, doc: CodeMirror.Doc | null }
+  // Each item: { id, name, type: 'code' | 'image' | 'file', content, language, fileSize?, version, updatedAt, lastSyncedContent, isDirty, serverPending, doc: CodeMirror.Doc | null }
   let tabs = [];
   let activeTabId = null;
+  const collapsedSections = {
+    code: false,
+    image: false,
+    file: false
+  };
 
   // Synchronization & UI State
   let ws = null;
@@ -183,19 +197,45 @@
     return Math.round((base64Str.length * 3) / 4);
   }
 
+  function normalizeTabType(type) {
+    if (type === 'image') return 'image';
+    if (type === 'file') return 'file';
+    return 'code';
+  }
+
+  function isDocxFile(file) {
+    if (!file) return false;
+    const nameMatch = file.name && file.name.toLowerCase().endsWith('.docx');
+    const typeMatch = file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    return Boolean(nameMatch || typeMatch);
+  }
+
+  function getFileSizeBytes(tab) {
+    if (tab && typeof tab.fileSize === 'number') return tab.fileSize;
+    return getDataUrlSize(tab ? tab.content : '');
+  }
+
   function getActiveTab() {
     return tabs.find(t => t.id === activeTabId) || null;
   }
 
   function updateStats() {
     const activeTab = getActiveTab();
-    if (activeTab && activeTab.type === 'image') {
+    if (!activeTab) {
+      statsInfo.textContent = 'Sin archivos abiertos';
+      return;
+    }
+    if (activeTab.type === 'image') {
       const sizeBytes = getDataUrlSize(activeTab.content);
       if (previewImage.naturalWidth) {
         statsInfo.textContent = `${previewImage.naturalWidth} × ${previewImage.naturalHeight} px (${formatBytes(sizeBytes)})`;
       } else {
         statsInfo.textContent = `Imagen (${formatBytes(sizeBytes)})`;
       }
+      return;
+    }
+    if (activeTab.type === 'file') {
+      statsInfo.textContent = `Archivo .docx (${formatBytes(getFileSizeBytes(activeTab))})`;
       return;
     }
     const text = editor.getValue();
@@ -242,14 +282,31 @@
   }
 
   function switchTab(id) {
-    const targetTab = tabs.find(t => t.id === id);
-    if (!targetTab) return;
+    const targetTab = id ? tabs.find(t => t.id === id) : null;
+    if (!targetTab) {
+      activeTabId = null;
+      editor.getWrapperElement().style.display = 'none';
+      imageViewerContainer.classList.add('hidden');
+      fileViewerContainer.classList.add('hidden');
+      emptyStateContainer.classList.remove('hidden');
+
+      langSelect.disabled = true;
+      btnClear.disabled = true;
+      btnPaste.disabled = true;
+      btnCopy.disabled = true;
+
+      updateStats();
+      updateActiveTabVisuals();
+      return;
+    }
 
     activeTabId = targetTab.id;
+    emptyStateContainer.classList.add('hidden');
 
     if (targetTab.type === 'image') {
-      // Hide CodeMirror wrapper, show image viewer
+      // Hide CodeMirror wrapper and file viewer, show image viewer
       editor.getWrapperElement().style.display = 'none';
+      fileViewerContainer.classList.add('hidden');
       imageViewerContainer.classList.remove('hidden');
 
       currentZoom = 1;
@@ -269,14 +326,32 @@
       langSelect.disabled = true;
       btnClear.disabled = true;
       btnPaste.disabled = true;
-    } else {
-      // Show CodeMirror wrapper, hide image viewer
+      btnCopy.disabled = false;
+    } else if (targetTab.type === 'file') {
+      // Hide CodeMirror wrapper and image viewer, show file viewer
+      editor.getWrapperElement().style.display = 'none';
       imageViewerContainer.classList.add('hidden');
+      fileViewerContainer.classList.remove('hidden');
+
+      const sizeBytes = getFileSizeBytes(targetTab);
+      fileViewerName.textContent = targetTab.name;
+      fileViewerSize.textContent = formatBytes(sizeBytes);
+      statsInfo.textContent = `Archivo .docx (${formatBytes(sizeBytes)})`;
+
+      langSelect.disabled = true;
+      btnClear.disabled = true;
+      btnPaste.disabled = true;
+      btnCopy.disabled = true;
+    } else {
+      // Show CodeMirror wrapper, hide image & file viewers
+      imageViewerContainer.classList.add('hidden');
+      fileViewerContainer.classList.add('hidden');
       editor.getWrapperElement().style.display = '';
 
       langSelect.disabled = false;
       btnClear.disabled = false;
       btnPaste.disabled = false;
+      btnCopy.disabled = false;
 
       isRemoteUpdate = true;
       if (targetTab.doc) {
@@ -311,12 +386,19 @@
       const pill = document.createElement('div');
       pill.className = `tab-pill ${tab.id === activeTabId ? 'active' : ''} ${tab.serverPending ? 'has-conflict' : ''}`;
       pill.dataset.id = tab.id;
-      pill.title = tab.type === 'image' ? `${tab.name} (imagen)` : `${tab.name} (${tab.language || 'texto'})`;
+      pill.title = tab.type === 'image'
+        ? `${tab.name} (imagen)`
+        : (tab.type === 'file' ? `${tab.name} (archivo .docx)` : `${tab.name} (${tab.language || 'texto'})`);
 
       if (tab.type === 'image') {
         const icon = document.createElement('span');
         icon.className = 'tab-pill-icon';
         icon.textContent = '🖼️';
+        pill.appendChild(icon);
+      } else if (tab.type === 'file') {
+        const icon = document.createElement('span');
+        icon.className = 'tab-pill-icon';
+        icon.textContent = '📄';
         pill.appendChild(icon);
       } else {
         const dot = document.createElement('span');
@@ -360,7 +442,7 @@
 
       const closeBtn = document.createElement('button');
       closeBtn.className = 'tab-pill-close';
-      closeBtn.title = tabs.length > 1 ? 'Cerrar archivo' : 'No se puede cerrar el único archivo';
+      closeBtn.title = 'Cerrar archivo';
       closeBtn.innerHTML = '&times;';
 
       closeBtn.addEventListener('click', (e) => {
@@ -388,91 +470,157 @@
     });
   }
 
+  function createSidebarItem(tab) {
+    const item = document.createElement('div');
+    item.className = `file-item ${tab.id === activeTabId ? 'active' : ''} ${tab.serverPending ? 'has-conflict' : ''}`;
+    item.dataset.id = tab.id;
+
+    if (tab.type === 'image') {
+      const icon = document.createElement('span');
+      icon.className = 'file-icon';
+      icon.textContent = '🖼️';
+      item.appendChild(icon);
+    } else if (tab.type === 'file') {
+      const icon = document.createElement('span');
+      icon.className = 'file-icon';
+      icon.textContent = '📄';
+      item.appendChild(icon);
+    } else {
+      const dot = document.createElement('span');
+      dot.className = 'file-lang-dot';
+      dot.style.backgroundColor = getLanguageColor(tab.language);
+      item.appendChild(dot);
+    }
+
+    const name = document.createElement('span');
+    name.className = 'file-name';
+    name.textContent = tab.name;
+    item.appendChild(name);
+
+    if (tab.serverPending) {
+      const conflictBadge = document.createElement('span');
+      conflictBadge.className = 'file-conflict-badge';
+      conflictBadge.title = 'Discrepancia detectada (Clic para resolver)';
+      conflictBadge.textContent = '⚠️';
+      conflictBadge.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openConflictModal(tab.id);
+      });
+      item.appendChild(conflictBadge);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'file-actions';
+
+    const btnRename = document.createElement('button');
+    btnRename.className = 'file-action-btn';
+    btnRename.title = 'Renombrar';
+    btnRename.innerHTML = `
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+      </svg>
+    `;
+    btnRename.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openRenameModal(tab.id);
+    });
+
+    const btnDelete = document.createElement('button');
+    btnDelete.className = 'file-action-btn btn-delete';
+    btnDelete.title = 'Eliminar';
+    btnDelete.innerHTML = `
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="3 6 5 6 21 6"></polyline>
+        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+      </svg>
+    `;
+    btnDelete.addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteTab(tab.id);
+    });
+
+    actions.appendChild(btnRename);
+    actions.appendChild(btnDelete);
+    item.appendChild(actions);
+
+    item.addEventListener('click', () => {
+      switchTab(tab.id);
+    });
+
+    item.addEventListener('dblclick', () => {
+      openRenameModal(tab.id);
+    });
+
+    item.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openRenameModal(tab.id);
+    });
+
+    return item;
+  }
+
   function renderSidebar() {
     fileList.innerHTML = '';
-    tabs.forEach(tab => {
-      const item = document.createElement('div');
-      item.className = `file-item ${tab.id === activeTabId ? 'active' : ''} ${tab.serverPending ? 'has-conflict' : ''}`;
-      item.dataset.id = tab.id;
 
-      if (tab.type === 'image') {
-        const icon = document.createElement('span');
-        icon.className = 'file-icon';
-        icon.textContent = '🖼️';
-        item.appendChild(icon);
-      } else {
-        const dot = document.createElement('span');
-        dot.className = 'file-lang-dot';
-        dot.style.backgroundColor = getLanguageColor(tab.language);
-        item.appendChild(dot);
-      }
+    if (tabs.length === 0) {
+      const emptyMsg = document.createElement('div');
+      emptyMsg.className = 'sidebar-empty-msg';
+      emptyMsg.textContent = 'Sin archivos abiertos';
+      fileList.appendChild(emptyMsg);
+      return;
+    }
 
-      const name = document.createElement('span');
-      name.className = 'file-name';
-      name.textContent = tab.name;
-      item.appendChild(name);
+    const sections = [
+      { key: 'code', title: 'Texto / Código', items: tabs.filter(t => t.type === 'code') },
+      { key: 'image', title: 'Imágenes', items: tabs.filter(t => t.type === 'image') },
+      { key: 'file', title: 'Archivos (.docx)', items: tabs.filter(t => t.type === 'file') }
+    ];
 
-      if (tab.serverPending) {
-        const conflictBadge = document.createElement('span');
-        conflictBadge.className = 'file-conflict-badge';
-        conflictBadge.title = 'Discrepancia detectada (Clic para resolver)';
-        conflictBadge.textContent = '⚠️';
-        conflictBadge.addEventListener('click', (e) => {
-          e.stopPropagation();
-          openConflictModal(tab.id);
+    sections.forEach(section => {
+      if (section.items.length === 0) return;
+
+      const isCollapsed = Boolean(collapsedSections[section.key]);
+      const sectionEl = document.createElement('div');
+      sectionEl.className = `sidebar-section ${isCollapsed ? 'collapsed' : ''}`;
+
+      const header = document.createElement('button');
+      header.type = 'button';
+      header.className = 'sidebar-section-header';
+
+      const chevron = document.createElement('span');
+      chevron.className = 'sidebar-section-chevron';
+      chevron.textContent = isCollapsed ? '▶' : '▼';
+
+      const title = document.createElement('span');
+      title.className = 'sidebar-section-title';
+      title.textContent = section.title;
+
+      const count = document.createElement('span');
+      count.className = 'sidebar-section-count';
+      count.textContent = String(section.items.length);
+
+      header.appendChild(chevron);
+      header.appendChild(title);
+      header.appendChild(count);
+
+      header.addEventListener('click', () => {
+        collapsedSections[section.key] = !collapsedSections[section.key];
+        renderSidebar();
+      });
+
+      sectionEl.appendChild(header);
+
+      if (!isCollapsed) {
+        const itemsContainer = document.createElement('div');
+        itemsContainer.className = 'sidebar-section-items';
+        section.items.forEach(tab => {
+          itemsContainer.appendChild(createSidebarItem(tab));
         });
-        item.appendChild(conflictBadge);
+        sectionEl.appendChild(itemsContainer);
       }
 
-      const actions = document.createElement('div');
-      actions.className = 'file-actions';
-
-      const btnRename = document.createElement('button');
-      btnRename.className = 'file-action-btn';
-      btnRename.title = 'Renombrar';
-      btnRename.innerHTML = `
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-        </svg>
-      `;
-      btnRename.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openRenameModal(tab.id);
-      });
-
-      const btnDelete = document.createElement('button');
-      btnDelete.className = 'file-action-btn btn-delete';
-      btnDelete.title = tabs.length > 1 ? 'Eliminar' : 'No se puede eliminar';
-      btnDelete.innerHTML = `
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="3 6 5 6 21 6"></polyline>
-          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-        </svg>
-      `;
-      btnDelete.addEventListener('click', (e) => {
-        e.stopPropagation();
-        deleteTab(tab.id);
-      });
-
-      actions.appendChild(btnRename);
-      actions.appendChild(btnDelete);
-      item.appendChild(actions);
-
-      item.addEventListener('click', () => {
-        switchTab(tab.id);
-      });
-
-      item.addEventListener('dblclick', () => {
-        openRenameModal(tab.id);
-      });
-
-      item.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        openRenameModal(tab.id);
-      });
-
-      fileList.appendChild(item);
+      fileList.appendChild(sectionEl);
     });
   }
 
@@ -573,12 +721,51 @@
     showToast('¡Captura pegada y sincronizada!', 'success');
   }
 
-  function deleteTab(id) {
-    if (tabs.length <= 1) {
-      showToast('No se puede eliminar el único archivo abierto', 'error');
-      return;
+  function createFileTab(dataUrl, fileName, fileSize) {
+    const name = fileName ? fileName.trim() : `documento-${Date.now()}.docx`;
+    const id = 'tab-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4);
+    const size = typeof fileSize === 'number' ? fileSize : getDataUrlSize(dataUrl);
+
+    const newTab = {
+      id,
+      name,
+      type: 'file',
+      content: dataUrl,
+      language: 'docx',
+      fileSize: size,
+      version: 1,
+      updatedAt: Date.now(),
+      lastSyncedContent: dataUrl,
+      isDirty: false,
+      serverPending: null,
+      doc: null
+    };
+
+    tabs.push(newTab);
+    renderTabs();
+    renderSidebar();
+    switchTab(id);
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: 'tab_create',
+        tab: {
+          id: newTab.id,
+          name: newTab.name,
+          type: newTab.type,
+          content: newTab.content,
+          language: newTab.language,
+          fileSize: newTab.fileSize,
+          version: newTab.version,
+          updatedAt: newTab.updatedAt
+        }
+      }));
     }
 
+    showToast(`Archivo "${name}" cargado y sincronizado`, 'success');
+  }
+
+  function deleteTab(id) {
     const tabIndex = tabs.findIndex(t => t.id === id);
     if (tabIndex === -1) return;
 
@@ -588,15 +775,24 @@
       closeConflictModal();
     }
 
-    // If deleting the active tab, switch to adjacent tab first
-    if (id === activeTabId) {
-      const nextIndex = tabIndex === tabs.length - 1 ? tabIndex - 1 : tabIndex + 1;
-      switchTab(tabs[nextIndex].id);
+    const wasActive = id === activeTabId;
+    let nextTabId = activeTabId;
+    if (wasActive) {
+      if (tabs.length > 1) {
+        const nextIndex = tabIndex === tabs.length - 1 ? tabIndex - 1 : tabIndex + 1;
+        nextTabId = tabs[nextIndex].id;
+      } else {
+        nextTabId = null;
+      }
     }
 
     tabs = tabs.filter(t => t.id !== id);
     renderTabs();
     renderSidebar();
+
+    if (wasActive) {
+      switchTab(nextTabId);
+    }
 
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({
@@ -927,8 +1123,34 @@
 
   btnNewTab.addEventListener('click', createNewTab);
   btnQuickNewTab.addEventListener('click', createNewTab);
+  if (btnEmptyNewTab) btnEmptyNewTab.addEventListener('click', createNewTab);
+  if (btnEmptyUpload && imageFileInput) {
+    btnEmptyUpload.addEventListener('click', () => {
+      imageFileInput.value = '';
+      imageFileInput.click();
+    });
+  }
 
-  // Upload image button
+  function handlePickedFile(file) {
+    if (!file) return;
+    if (file.type && file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = (loadEvent) => {
+        createImageTab(loadEvent.target.result, file.name);
+      };
+      reader.readAsDataURL(file);
+    } else if (isDocxFile(file)) {
+      const reader = new FileReader();
+      reader.onload = (loadEvent) => {
+        createFileTab(loadEvent.target.result, file.name, file.size);
+      };
+      reader.readAsDataURL(file);
+    } else {
+      showToast('Solo se admiten imágenes o archivos .docx', 'error');
+    }
+  }
+
+  // Upload image or .docx button
   if (btnUploadImage && imageFileInput) {
     btnUploadImage.addEventListener('click', () => {
       imageFileInput.value = '';
@@ -937,14 +1159,7 @@
 
     imageFileInput.addEventListener('change', (e) => {
       if (e.target.files && e.target.files[0]) {
-        const file = e.target.files[0];
-        if (file.type && file.type.startsWith('image/')) {
-          const reader = new FileReader();
-          reader.onload = (loadEvent) => {
-            createImageTab(loadEvent.target.result, file.name);
-          };
-          reader.readAsDataURL(file);
-        }
+        handlePickedFile(e.target.files[0]);
       }
     });
   }
@@ -965,7 +1180,7 @@
   // Language selector change
   langSelect.addEventListener('change', () => {
     const activeTab = getActiveTab();
-    if (!activeTab || activeTab.type === 'image') return;
+    if (!activeTab || activeTab.type !== 'code') return;
 
     const newLang = langSelect.value;
     activeTab.language = newLang;
@@ -996,7 +1211,7 @@
 
     if (isRemoteUpdate) return;
     const activeTab = getActiveTab();
-    if (!activeTab || activeTab.type === 'image') return;
+    if (!activeTab || activeTab.type !== 'code') return;
 
     const currentVal = editor.getValue();
     activeTab.content = currentVal;
@@ -1029,7 +1244,7 @@
   // Action: Clear
   btnClear.addEventListener('click', () => {
     const activeTab = getActiveTab();
-    if (!activeTab || activeTab.type === 'image') return;
+    if (!activeTab || activeTab.type !== 'code') return;
     if (editor.getValue().length === 0) return;
     editor.setValue('');
     editor.focus();
@@ -1106,6 +1321,15 @@
     downloadImage(activeTab.name, activeTab.content);
     showToast(`Descargando ${activeTab.name}...`, 'success');
   });
+
+  if (btnDownloadFile) {
+    btnDownloadFile.addEventListener('click', () => {
+      const activeTab = getActiveTab();
+      if (!activeTab || activeTab.type !== 'file' || !activeTab.content) return;
+      downloadImage(activeTab.name, activeTab.content);
+      showToast(`Descargando ${activeTab.name}...`, 'success');
+    });
+  }
 
   btnCopyDataUrl.addEventListener('click', async () => {
     const activeTab = getActiveTab();
@@ -1267,12 +1491,8 @@
 
     for (let i = 0; i < e.dataTransfer.files.length; i++) {
       const file = e.dataTransfer.files[i];
-      if (file.type && file.type.startsWith('image/')) {
-        const reader = new FileReader();
-        reader.onload = (loadEvent) => {
-          createImageTab(loadEvent.target.result, file.name);
-        };
-        reader.readAsDataURL(file);
+      if ((file.type && file.type.startsWith('image/')) || isDocxFile(file)) {
+        handlePickedFile(file);
         break;
       }
     }
@@ -1304,33 +1524,43 @@
 
         if (msg.type === 'init') {
           // Initialize tabs from server
-          if (Array.isArray(msg.tabs) && msg.tabs.length > 0) {
-            tabs = msg.tabs.map(t => {
-              const tabType = t.type === 'image' ? 'image' : 'code';
-              const c = t.content || '';
-              const lang = t.language || (tabType === 'image' ? 'image' : 'javascript');
-              return {
-                id: t.id,
-                name: t.name,
-                type: tabType,
-                content: c,
-                language: lang,
-                version: typeof t.version === 'number' ? t.version : 1,
-                updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : Date.now(),
-                lastSyncedContent: c,
-                isDirty: false,
-                serverPending: null,
-                doc: tabType === 'code' ? new CodeMirror.Doc(c, getCmMode(lang)) : null
-              };
-            });
+          if (Array.isArray(msg.tabs)) {
+            if (msg.tabs.length > 0) {
+              tabs = msg.tabs.map(t => {
+                const tabType = normalizeTabType(t.type);
+                const c = t.content || '';
+                const lang = t.language || (tabType === 'image' ? 'image' : (tabType === 'file' ? 'docx' : 'javascript'));
+                const mapped = {
+                  id: t.id,
+                  name: t.name,
+                  type: tabType,
+                  content: c,
+                  language: lang,
+                  version: typeof t.version === 'number' ? t.version : 1,
+                  updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : Date.now(),
+                  lastSyncedContent: c,
+                  isDirty: false,
+                  serverPending: null,
+                  doc: tabType === 'code' ? new CodeMirror.Doc(c, getCmMode(lang)) : null
+                };
+                if (typeof t.fileSize === 'number') mapped.fileSize = t.fileSize;
+                return mapped;
+              });
 
-            const targetId = msg.activeTabId && tabs.some(t => t.id === msg.activeTabId)
-              ? msg.activeTabId
-              : tabs[0].id;
+              const targetId = msg.activeTabId && tabs.some(t => t.id === msg.activeTabId)
+                ? msg.activeTabId
+                : tabs[0].id;
 
-            renderTabs();
-            renderSidebar();
-            switchTab(targetId);
+              renderTabs();
+              renderSidebar();
+              switchTab(targetId);
+            } else {
+              tabs = [];
+              activeTabId = null;
+              renderTabs();
+              renderSidebar();
+              switchTab(null);
+            }
           }
 
           if (typeof msg.clientCount === 'number') {
@@ -1341,82 +1571,99 @@
 
           let conflictCount = 0;
           if (Array.isArray(msg.tabs)) {
-            msg.tabs.forEach(serverTab => {
-              let localTab = tabs.find(t => t.id === serverTab.id);
-              if (!localTab) {
-                // New tab from server
-                const tabType = serverTab.type === 'image' ? 'image' : 'code';
-                const c = serverTab.content || '';
-                const lang = serverTab.language || (tabType === 'image' ? 'image' : 'javascript');
-                localTab = {
-                  id: serverTab.id,
-                  name: serverTab.name,
-                  type: tabType,
-                  content: c,
-                  language: lang,
-                  version: typeof serverTab.version === 'number' ? serverTab.version : 1,
-                  updatedAt: typeof serverTab.updatedAt === 'number' ? serverTab.updatedAt : Date.now(),
-                  lastSyncedContent: c,
-                  isDirty: false,
-                  serverPending: null,
-                  doc: tabType === 'code' ? new CodeMirror.Doc(c, getCmMode(lang)) : null
-                };
-                tabs.push(localTab);
-              } else {
-                const currentLocal = localTab.type === 'code'
-                  ? (localTab.id === activeTabId ? editor.getValue() : (localTab.doc ? localTab.doc.getValue() : localTab.content))
-                  : localTab.content;
-
-                if (currentLocal === serverTab.content) {
-                  localTab.content = serverTab.content;
-                  localTab.lastSyncedContent = serverTab.content;
-                  localTab.version = serverTab.version || localTab.version;
-                  localTab.updatedAt = serverTab.updatedAt || Date.now();
-                  localTab.name = serverTab.name || localTab.name;
-                  localTab.isDirty = false;
-                  localTab.serverPending = null;
-                } else if (!localTab.isDirty || currentLocal === localTab.lastSyncedContent) {
-                  // User has not edited locally; safe to update from server
-                  localTab.content = serverTab.content;
-                  localTab.lastSyncedContent = serverTab.content;
-                  localTab.version = serverTab.version || localTab.version;
-                  localTab.updatedAt = serverTab.updatedAt || Date.now();
-                  localTab.name = serverTab.name || localTab.name;
-                  localTab.isDirty = false;
-                  localTab.serverPending = null;
-
-                  if (localTab.type === 'code') {
-                    if (serverTab.language && serverTab.language !== localTab.language) {
-                      localTab.language = serverTab.language;
-                      if (localTab.doc) localTab.doc.setMode(getCmMode(serverTab.language));
-                      if (localTab.id === activeTabId) langSelect.value = serverTab.language;
-                    }
-                    if (localTab.id === activeTabId) {
-                      isRemoteUpdate = true;
-                      const cursor = editor.getCursor();
-                      const scrollInfo = editor.getScrollInfo();
-                      editor.setValue(serverTab.content);
-                      editor.scrollTo(scrollInfo.left, scrollInfo.top);
-                      try { editor.setCursor(cursor); } catch(e) {}
-                      isRemoteUpdate = false;
-                      updateStats();
-                    } else if (localTab.doc) {
-                      localTab.doc.setValue(serverTab.content);
-                    }
-                  } else if (localTab.type === 'image' && localTab.id === activeTabId) {
-                    previewImage.src = localTab.content;
-                    updateStats();
-                  }
+            if (msg.tabs.length === 0 && tabs.length === 0) {
+              activeTabId = null;
+              renderTabs();
+              renderSidebar();
+              switchTab(null);
+            } else {
+              msg.tabs.forEach(serverTab => {
+                let localTab = tabs.find(t => t.id === serverTab.id);
+                if (!localTab) {
+                  // New tab from server
+                  const tabType = normalizeTabType(serverTab.type);
+                  const c = serverTab.content || '';
+                  const lang = serverTab.language || (tabType === 'image' ? 'image' : (tabType === 'file' ? 'docx' : 'javascript'));
+                  localTab = {
+                    id: serverTab.id,
+                    name: serverTab.name,
+                    type: tabType,
+                    content: c,
+                    language: lang,
+                    version: typeof serverTab.version === 'number' ? serverTab.version : 1,
+                    updatedAt: typeof serverTab.updatedAt === 'number' ? serverTab.updatedAt : Date.now(),
+                    lastSyncedContent: c,
+                    isDirty: false,
+                    serverPending: null,
+                    doc: tabType === 'code' ? new CodeMirror.Doc(c, getCmMode(lang)) : null
+                  };
+                  if (typeof serverTab.fileSize === 'number') localTab.fileSize = serverTab.fileSize;
+                  tabs.push(localTab);
                 } else {
-                  // User has edited locally and server content differs
-                  localTab.serverPending = serverTab;
-                  conflictCount++;
-                }
-              }
-            });
+                  const currentLocal = localTab.type === 'code'
+                    ? (localTab.id === activeTabId ? editor.getValue() : (localTab.doc ? localTab.doc.getValue() : localTab.content))
+                    : localTab.content;
 
-            renderTabs();
-            renderSidebar();
+                  if (currentLocal === serverTab.content) {
+                    localTab.content = serverTab.content;
+                    localTab.lastSyncedContent = serverTab.content;
+                    localTab.version = serverTab.version || localTab.version;
+                    localTab.updatedAt = serverTab.updatedAt || Date.now();
+                    localTab.name = serverTab.name || localTab.name;
+                    if (typeof serverTab.fileSize === 'number') localTab.fileSize = serverTab.fileSize;
+                    localTab.isDirty = false;
+                    localTab.serverPending = null;
+                  } else if (!localTab.isDirty || currentLocal === localTab.lastSyncedContent) {
+                    // User has not edited locally; safe to update from server
+                    localTab.content = serverTab.content;
+                    localTab.lastSyncedContent = serverTab.content;
+                    localTab.version = serverTab.version || localTab.version;
+                    localTab.updatedAt = serverTab.updatedAt || Date.now();
+                    localTab.name = serverTab.name || localTab.name;
+                    if (typeof serverTab.fileSize === 'number') localTab.fileSize = serverTab.fileSize;
+                    localTab.isDirty = false;
+                    localTab.serverPending = null;
+
+                    if (localTab.type === 'code') {
+                      if (serverTab.language && serverTab.language !== localTab.language) {
+                        localTab.language = serverTab.language;
+                        if (localTab.doc) localTab.doc.setMode(getCmMode(serverTab.language));
+                        if (localTab.id === activeTabId) langSelect.value = serverTab.language;
+                      }
+                      if (localTab.id === activeTabId) {
+                        isRemoteUpdate = true;
+                        const cursor = editor.getCursor();
+                        const scrollInfo = editor.getScrollInfo();
+                        editor.setValue(serverTab.content);
+                        editor.scrollTo(scrollInfo.left, scrollInfo.top);
+                        try { editor.setCursor(cursor); } catch(e) {}
+                        isRemoteUpdate = false;
+                        updateStats();
+                      } else if (localTab.doc) {
+                        localTab.doc.setValue(serverTab.content);
+                      }
+                    } else if (localTab.type === 'image' && localTab.id === activeTabId) {
+                      previewImage.src = localTab.content;
+                      updateStats();
+                    } else if (localTab.type === 'file' && localTab.id === activeTabId) {
+                      fileViewerName.textContent = localTab.name;
+                      fileViewerSize.textContent = formatBytes(getFileSizeBytes(localTab));
+                      updateStats();
+                    }
+                  } else {
+                    // User has edited locally and server content differs
+                    localTab.serverPending = serverTab;
+                    conflictCount++;
+                  }
+                }
+              });
+
+              renderTabs();
+              renderSidebar();
+              if (activeTabId === null && tabs.length > 0) {
+                switchTab(tabs[0].id);
+              }
+            }
 
             if (conflictCount > 0) {
               const activeTab = getActiveTab();
@@ -1437,9 +1684,9 @@
           }
         } else if (msg.type === 'tab_create') {
           if (msg.tab && !tabs.some(t => t.id === msg.tab.id)) {
-            const tabType = msg.tab.type === 'image' ? 'image' : 'code';
+            const tabType = normalizeTabType(msg.tab.type);
             const c = msg.tab.content || '';
-            const lang = msg.tab.language || (tabType === 'image' ? 'image' : 'javascript');
+            const lang = msg.tab.language || (tabType === 'image' ? 'image' : (tabType === 'file' ? 'docx' : 'javascript'));
             const incomingTab = {
               id: msg.tab.id,
               name: msg.tab.name,
@@ -1453,10 +1700,17 @@
               serverPending: null,
               doc: tabType === 'code' ? new CodeMirror.Doc(c, getCmMode(lang)) : null
             };
+            if (typeof msg.tab.fileSize === 'number') incomingTab.fileSize = msg.tab.fileSize;
             tabs.push(incomingTab);
             renderTabs();
             renderSidebar();
-            showToast(tabType === 'image' ? `Nueva captura: ${incomingTab.name}` : `Nuevo archivo: ${incomingTab.name}`, 'info');
+            if (activeTabId === null) {
+              switchTab(incomingTab.id);
+            }
+            const toastMsg = tabType === 'image'
+              ? `Nueva captura: ${incomingTab.name}`
+              : (tabType === 'file' ? `Nuevo archivo .docx: ${incomingTab.name}` : `Nuevo archivo: ${incomingTab.name}`);
+            showToast(toastMsg, 'info');
           }
         } else if (msg.type === 'tab_update') {
           const tab = tabs.find(t => t.id === msg.id);
@@ -1599,19 +1853,26 @@
             showToast(`Archivo renombrado a "${tab.name}"`, 'info');
           }
         } else if (msg.type === 'tab_delete') {
-          if (tabs.length > 1) {
-            const deletingTab = tabs.find(t => t.id === msg.id);
-            if (deletingTab) {
-              if (msg.id === activeTabId) {
+          const deletingTab = tabs.find(t => t.id === msg.id);
+          if (deletingTab) {
+            const wasActive = msg.id === activeTabId;
+            let nextTabId = activeTabId;
+            if (wasActive) {
+              if (tabs.length > 1) {
                 const deleteIdx = tabs.findIndex(t => t.id === msg.id);
                 const nextIdx = deleteIdx === tabs.length - 1 ? deleteIdx - 1 : deleteIdx + 1;
-                switchTab(tabs[nextIdx].id);
+                nextTabId = tabs[nextIdx].id;
+              } else {
+                nextTabId = null;
               }
-              tabs = tabs.filter(t => t.id !== msg.id);
-              renderTabs();
-              renderSidebar();
-              showToast(`Archivo "${deletingTab.name}" fue eliminado`, 'info');
             }
+            tabs = tabs.filter(t => t.id !== msg.id);
+            renderTabs();
+            renderSidebar();
+            if (wasActive) {
+              switchTab(nextTabId);
+            }
+            showToast(`Archivo "${deletingTab.name}" fue eliminado`, 'info');
           }
         } else if (msg.type === 'clients') {
           if (typeof msg.count === 'number') {
