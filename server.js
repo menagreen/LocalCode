@@ -12,6 +12,13 @@ if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 
+// Normalize tab type to 'code' | 'image' | 'file'
+function normalizeTabType(type) {
+  if (type === 'image') return 'image';
+  if (type === 'file') return 'file';
+  return 'code';
+}
+
 // Initial state in memory
 let state = {
   tabs: [
@@ -35,16 +42,24 @@ if (fs.existsSync(DATA_FILE)) {
     const raw = fs.readFileSync(DATA_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
     if (parsed) {
-      if (Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
-        state.tabs = parsed.tabs.map(t => ({
-          ...t,
-          type: t.type === 'image' ? 'image' : 'code',
-          version: typeof t.version === 'number' ? t.version : 1,
-          updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : Date.now()
-        }));
-        state.activeTabId = parsed.activeTabId && state.tabs.some(t => t.id === parsed.activeTabId)
-          ? parsed.activeTabId
-          : state.tabs[0].id;
+      if (Array.isArray(parsed.tabs)) {
+        state.tabs = parsed.tabs.map(t => {
+          const normalized = {
+            ...t,
+            type: normalizeTabType(t.type),
+            version: typeof t.version === 'number' ? t.version : 1,
+            updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : Date.now()
+          };
+          if (typeof t.fileSize === 'number') {
+            normalized.fileSize = t.fileSize;
+          }
+          return normalized;
+        });
+        state.activeTabId = state.tabs.length === 0
+          ? null
+          : (parsed.activeTabId && state.tabs.some(t => t.id === parsed.activeTabId)
+            ? parsed.activeTabId
+            : state.tabs[0].id);
         state.updatedAt = parsed.updatedAt || Date.now();
       } else if (typeof parsed.content === 'string') {
         // Backwards compatibility for single-string clipboard format
@@ -156,20 +171,28 @@ wss.on('connection', (ws) => {
 
       if (msg.type === 'tab_create') {
         if (msg.tab && msg.tab.id && msg.tab.name) {
+          const tabType = normalizeTabType(msg.tab.type);
+          const defaultLang = tabType === 'image' ? 'image' : (tabType === 'file' ? 'docx' : 'javascript');
           const newTab = {
             id: String(msg.tab.id),
             name: String(msg.tab.name).trim(),
-            type: msg.tab.type === 'image' ? 'image' : 'code',
+            type: tabType,
             content: typeof msg.tab.content === 'string' ? msg.tab.content : '',
-            language: typeof msg.tab.language === 'string' ? msg.tab.language : (msg.tab.type === 'image' ? 'image' : 'javascript'),
+            language: typeof msg.tab.language === 'string' ? msg.tab.language : defaultLang,
             version: typeof msg.tab.version === 'number' ? msg.tab.version : 1,
             updatedAt: typeof msg.tab.updatedAt === 'number' ? msg.tab.updatedAt : Date.now()
           };
+          if (typeof msg.tab.fileSize === 'number') {
+            newTab.fileSize = msg.tab.fileSize;
+          }
           const existingIdx = state.tabs.findIndex(t => t.id === newTab.id);
           if (existingIdx !== -1) {
             state.tabs[existingIdx] = newTab;
           } else {
             state.tabs.push(newTab);
+          }
+          if (state.activeTabId === null) {
+            state.activeTabId = newTab.id;
           }
           state.updatedAt = Date.now();
           persistState();
@@ -237,21 +260,30 @@ wss.on('connection', (ws) => {
         if (msg.tab && msg.tab.id) {
           let tab = state.tabs.find(t => t.id === msg.tab.id);
           if (!tab) {
+            const tabType = normalizeTabType(msg.tab.type);
+            const defaultLang = tabType === 'image' ? 'image' : (tabType === 'file' ? 'docx' : 'javascript');
             tab = {
               id: String(msg.tab.id),
               name: String(msg.tab.name || 'archivo.js').trim(),
-              type: msg.tab.type === 'image' ? 'image' : 'code',
+              type: tabType,
               content: typeof msg.tab.content === 'string' ? msg.tab.content : '',
-              language: typeof msg.tab.language === 'string' ? msg.tab.language : 'javascript',
+              language: typeof msg.tab.language === 'string' ? msg.tab.language : defaultLang,
               version: 0,
               updatedAt: Date.now()
             };
+            if (typeof msg.tab.fileSize === 'number') {
+              tab.fileSize = msg.tab.fileSize;
+            }
             state.tabs.push(tab);
+            if (state.activeTabId === null) {
+              state.activeTabId = tab.id;
+            }
           } else {
             if (typeof msg.tab.content === 'string') tab.content = msg.tab.content;
             if (typeof msg.tab.name === 'string' && msg.tab.name.trim()) tab.name = msg.tab.name.trim();
             if (typeof msg.tab.language === 'string') tab.language = msg.tab.language;
-            if (msg.tab.type) tab.type = msg.tab.type;
+            if (msg.tab.type) tab.type = normalizeTabType(msg.tab.type);
+            if (typeof msg.tab.fileSize === 'number') tab.fileSize = msg.tab.fileSize;
           }
           tab.version = (tab.version || 0) + 1;
           tab.updatedAt = Date.now();
@@ -275,12 +307,12 @@ wss.on('connection', (ws) => {
           }));
         }
       } else if (msg.type === 'tab_delete') {
-        if (msg.id && state.tabs.length > 1) {
+        if (msg.id) {
           const initialLen = state.tabs.length;
           state.tabs = state.tabs.filter(t => t.id !== msg.id);
           if (state.tabs.length < initialLen) {
             if (state.activeTabId === msg.id) {
-              state.activeTabId = state.tabs[0].id;
+              state.activeTabId = state.tabs.length > 0 ? state.tabs[0].id : null;
             }
             state.updatedAt = Date.now();
             persistState();

@@ -193,6 +193,13 @@ select:focus {
   flex-shrink: 0;
 }
 
+.btn:disabled,
+select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .btn-secondary {
   background-color: #3b3e52;
   color: #dcdfe7;
@@ -367,6 +374,77 @@ select:focus {
 .file-list::-webkit-scrollbar-thumb {
   background-color: rgba(255, 255, 255, 0.1);
   border-radius: 3px;
+}
+
+.sidebar-empty-msg {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.sidebar-section {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 6px;
+}
+
+.sidebar-section-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  transition: background-color 0.15s, color 0.15s;
+  text-align: left;
+}
+
+.sidebar-section-header:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--text-main);
+}
+
+.sidebar-section-chevron {
+  font-size: 0.62rem;
+  width: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sidebar-section-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-section-count {
+  background-color: var(--bg-surface);
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-section-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
 }
 
 .file-item {
@@ -563,9 +641,12 @@ select:focus {
   margin-left: 4px;
 }
 
-.tab-pill:hover .tab-pill-rename,
+.tab-pill:hover .tab-pill-rename {
+  opacity: 0.75;
+}
+
 .tab-pill.active .tab-pill-rename {
-  opacity: 0.65;
+  opacity: 0.85;
 }
 
 .tab-pill-rename:hover {
@@ -779,6 +860,101 @@ select:focus {
   border-radius: 6px;
   transform-origin: center center;
   transition: transform 0.15s ease-out;
+}
+
+/* File Viewer Container (.docx transfer) */
+.file-viewer-container,
+.empty-state-container {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-card);
+  padding: 24px;
+  z-index: 5;
+}
+
+.file-viewer-container.hidden,
+.empty-state-container.hidden {
+  display: none !important;
+}
+
+.file-viewer-card,
+.empty-state-card {
+  background-color: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 32px 36px;
+  max-width: 440px;
+  width: 100%;
+  text-align: center;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.file-viewer-icon,
+.empty-state-icon {
+  font-size: 3.2rem;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.file-viewer-name {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #fff;
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+
+.file-viewer-size {
+  font-size: 0.82rem;
+  color: var(--accent-cyan);
+  background-color: rgba(139, 233, 253, 0.12);
+  border: 1px solid rgba(139, 233, 253, 0.25);
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-family: var(--font-mono);
+}
+
+.file-viewer-note,
+.empty-state-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.empty-state-hint code {
+  background-color: var(--bg-surface);
+  color: var(--accent-purple);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.file-viewer-download-btn {
+  margin-top: 6px;
+  padding: 9px 18px;
+  font-size: 0.88rem;
+}
+
+.empty-state-card h3 {
+  font-size: 1.1rem;
+  color: #fff;
+  font-weight: 600;
+}
+
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 /* Drag & Drop Overlay Indicator */
